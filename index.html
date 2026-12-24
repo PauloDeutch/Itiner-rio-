@@ -36,6 +36,8 @@ li.ok .hora,li.ok strong{text-decoration:line-through;color:var(--mute)}
 summary{font-weight:600;cursor:pointer}
 details{margin-top:1rem}
 [hidden]{display:none!important}
+select{display:block;width:100%;padding:.7rem;font:inherit}
+fieldset{border:0;padding:0;margin:0 0 .7rem}fieldset label{display:inline-block;margin-right:.6rem}fieldset input{display:inline;width:auto}
 .camera{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;justify-content:center;gap:.6rem;background:var(--bg);padding:calc(1rem + env(safe-area-inset-top,0px)) 1rem calc(1rem + env(safe-area-inset-bottom,0px))}
 .camera video{width:100%;min-height:0;max-height:70%;background:#000;border-radius:8px}
 .prox{background:var(--card);border:3px solid var(--sinal);border-radius:10px;padding:1rem;margin-bottom:1rem}
@@ -56,12 +58,19 @@ progress{width:100%;accent-color:#157a3d}
 <label>Ponto de embarque<input id="ponto" required placeholder="Rua, número, bairro, cidade"></label>
 <label>Horário do embarque<input id="hora" type="time" required></label>
 <label>Telefone com DDD (WhatsApp)<input id="tel" type="tel" inputmode="tel" placeholder="(15) 90000-0000" pattern="\D*(\d\D*){10,13}" title="Digite o DDD e o número"></label>
+<label>Escala<select id="escala"><option value="5x2">5x2 ou dias fixos da semana</option><option value="12x36">12x36</option></select></label>
+<fieldset id="dias"><legend>Dias que trabalha</legend></fieldset>
+<label id="ref" hidden>Um dia em que ele trabalha (base da 12x36)<input id="inicio" type="date"></label>
 <button class="forte" id="salvar">Adicionar funcionário</button>
 <button type="button" id="cancelar" hidden>Cancelar edição</button>
 </form>
 <h2 id="titulo">Itinerário</h2>
 <ol id="lista"></ol>
 <div class="acoes" id="rotas"></div>
+<h2>Quem trabalha em cada dia</h2>
+<div id="semana"></div>
+<h2>Todos os cadastrados</h2>
+<div id="todos"></div>
 <p><button id="zerar">Desmarcar todos os embarques</button></p>
 <details>
 <summary>Cópia de segurança</summary>
@@ -95,25 +104,45 @@ async function fotografar(p){
  catch(e){v.hidden=true;msg.textContent='A câmera foi bloqueada. Abra o sistema pelo link no Chrome e permita o uso da câmera.';ac.prepend(botao('Escolher arquivo',()=>{fechar();arquivo(p)}))}}
 function arquivo(p){const i=el('input');i.type='file';i.accept='image/*';i.setAttribute('capture','environment');
  i.onchange=()=>{const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{const c=el('canvas'),k=Math.min(1,900/Math.max(img.width,img.height));c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);p.foto=c.toDataURL('image/jpeg',.7);p.fotoEm=new Date().toLocaleString('pt-BR');p.ok=false;$('aviso').textContent='';desenhar();salvar()};img.onerror=()=>{$('aviso').textContent='Não foi possível ler a foto. Tire outra.'};img.src=r.result};if(i.files[0])r.readAsDataURL(i.files[0])};i.click()}
-function limpar(){editando=null;$('f').reset();$('salvar').textContent='Adicionar funcionário';$('cancelar').hidden=true}
+const NOMES=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+NOMES.forEach((d,i)=>{const l=el('label'),c=el('input');c.type='checkbox';c.value=i;c.defaultChecked=i>0&&i<6;l.append(c,' '+d);$('dias').append(l)});
+const caixas=()=>[...$('dias').querySelectorAll('input')];
+function campos(){const x=$('escala').value==='12x36';$('dias').hidden=x;$('ref').hidden=!x;$('inicio').required=x}
+$('escala').onchange=campos;
+function trabalha(p,d){
+ if(p.escala==='12x36'&&p.inicio)return Math.abs(Math.round((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.parse(p.inicio))/864e5))%2===0;
+ return Array.isArray(p.dias)?p.dias.includes(d.getDay()):true}
+const resumo=p=>p.escala==='12x36'?'12x36':Array.isArray(p.dias)?p.dias.map(i=>NOMES[i]).join(', '):'Sem escala: edite o cadastro';
+function editar(p){editando=p;$('nome').value=p.nome;$('ponto').value=p.ponto;$('hora').value=p.hora;$('tel').value=p.tel||'';
+ $('escala').value=p.escala||'5x2';$('inicio').value=p.inicio||'';if(Array.isArray(p.dias))caixas().forEach(c=>c.checked=p.dias.includes(+c.value));campos();
+ $('salvar').textContent='Salvar alteração';$('cancelar').hidden=false;$('f').scrollIntoView()}
+function excluir(p,b){if(b.dataset.c){dados=dados.filter(x=>x!==p);if(editando===p)limpar();salvar();desenhar()}else{b.dataset.c=1;b.textContent='Confirmar exclusão'}}
+function limpar(){editando=null;$('f').reset();campos();$('salvar').textContent='Adicionar funcionário';$('cancelar').hidden=true}
 function desenhar(){
  dados.sort((a,b)=>a.hora.localeCompare(b.hora));
- $('lista').replaceChildren(...dados.map((p,n)=>{
+ const agora=new Date(), dia=agora.toLocaleDateString('en-CA');
+ dados.forEach(p=>{if(p.dia!==dia){p.ok=false;delete p.foto;delete p.fotoEm;p.dia=dia}});salvar();
+ const hoje=dados.filter(p=>trabalha(p,agora));
+ $('semana').replaceChildren(...[0,1,2,3,4,5,6].map(i=>{const d=new Date();d.setDate(d.getDate()+i);
+  const q=dados.filter(p=>trabalha(p,d)),box=el('details');box.open=i===0;
+  box.append(el('summary',(i===0?'Hoje, ':'')+d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit'})+' ('+q.length+')'),...q.map(p=>el('div',p.hora+'  '+p.nome)));return box}));
+ $('todos').replaceChildren(...dados.map(p=>{const a=el('p');a.append(el('strong',p.nome),el('div',resumo(p),'mute'),botao('Editar',()=>editar(p)),botao('Excluir',b=>excluir(p,b)));return a}));
+ $('lista').replaceChildren(...hoje.map((p,n)=>{
   const li=el('li','',p.ok?'ok':''), ac=el('div','','acoes');
   ac.append(link('Google Maps',maps(p.ponto),'btn'),
    marcar(p),
    botao(p.foto?'Tirar outra foto':'Não está no ponto',()=>fotografar(p)),
-   botao('Editar',()=>{editando=p;$('nome').value=p.nome;$('ponto').value=p.ponto;$('hora').value=p.hora;$('tel').value=p.tel||'';$('salvar').textContent='Salvar alteração';$('cancelar').hidden=false;$('f').scrollIntoView()}),
-   botao('Excluir',b=>{if(b.dataset.c){dados=dados.filter(x=>x!==p);if(editando===p)limpar();salvar();desenhar()}else{b.dataset.c=1;b.textContent='Confirmar exclusão'}}));
+   botao('Editar',()=>editar(p)),
+   botao('Excluir',b=>excluir(p,b)));
   if(zap(p.tel))ac.prepend(link('WhatsApp',zap(p.tel),'btn'));
   li.append(el('div',(n+1)+'º  '+p.hora,'hora'),el('strong',p.nome),link('📍 '+p.ponto,maps(p.ponto),'end'),ac);
   if(p.foto){const img=el('img','','foto');img.src=p.foto;img.alt='Foto do ponto de embarque';li.append(el('p','Não estava no ponto. Foto de '+p.fotoEm,'ausente'),img);
    const f=new File([Uint8Array.from(atob(p.foto.split(',')[1]),c=>c.charCodeAt(0))],'ausente.jpg',{type:'image/jpeg'});
    if(navigator.canShare&&navigator.canShare({files:[f]}))li.append(botao('Enviar foto',()=>navigator.share({files:[f],text:p.nome+' não estava no ponto às '+p.hora+' ('+p.fotoEm+')'}).catch(()=>{})))}
   return li}));
- const falta=dados.filter(p=>!p.ok&&!p.foto);
- $('titulo').textContent=dados.length?'Itinerário: faltam '+falta.length+' de '+dados.length:'Itinerário';
- if(!dados.length)$('lista').append(el('p','Cadastre o primeiro funcionário acima para montar a rota.','mute'));
+ const falta=hoje.filter(p=>!p.ok&&!p.foto);
+ $('titulo').textContent=hoje.length?'Itinerário de hoje: faltam '+falta.length+' de '+hoje.length:'Itinerário de hoje';
+ if(!hoje.length)$('lista').append(el('p','Ninguém na escala de hoje.','mute'));
  const r=[];
  for(let i=0;i<falta.length;i+=4){
   const t=falta.slice(i,i+4), fim=t.pop();
@@ -121,17 +150,20 @@ function desenhar(){
   if(t.length)u+='&waypoints='+t.map(p=>encodeURIComponent(p.ponto)).join('%7C');
   r.push(link(falta.length>4?'Abrir rota, paradas '+(i+1)+' a '+(i+t.length+1):'Abrir rota completa',u,'btn forte'))}
  $('rotas').replaceChildren(...r);
- const x=falta[0], cx=$('prox');cx.replaceChildren();cx.className=dados.length?'prox':'';
- if(dados.length){const pr=el('progress');pr.max=dados.length;pr.value=dados.length-falta.length;pr.setAttribute('aria-label','Paradas concluídas');cx.append(pr);
+ const x=falta[0], cx=$('prox');cx.replaceChildren();cx.className=hoje.length?'prox':'';
+ if(hoje.length){const pr=el('progress');pr.max=hoje.length;pr.value=hoje.length-falta.length;pr.setAttribute('aria-label','Paradas concluídas');cx.append(pr);
   if(x){const ac=el('div','','acoes');ac.append(link('Navegar',maps(x.ponto),'btn forte'),marcar(x),botao('Não está no ponto',()=>fotografar(x)));
-   cx.append(el('h2','Próxima parada: '+(dados.indexOf(x)+1)+' de '+dados.length),el('div',x.hora,'hora'),el('strong',x.nome),el('p',x.ponto),ac)}
+   cx.append(el('h2','Próxima parada: '+(hoje.indexOf(x)+1)+' de '+hoje.length),el('div',x.hora,'hora'),el('strong',x.nome),el('p',x.ponto),ac)}
   else cx.append(el('h2','Rota concluída'))}
 }
 $('f').onsubmit=e=>{e.preventDefault();
- const n={nome:$('nome').value.trim(),ponto:$('ponto').value.trim(),hora:$('hora').value,tel:$('tel').value.trim()};
+ const n={nome:$('nome').value.trim(),ponto:$('ponto').value.trim(),hora:$('hora').value,tel:$('tel').value.trim(),escala:$('escala').value,inicio:$('inicio').value,dias:caixas().filter(c=>c.checked).map(c=>+c.value)};
+ if(n.escala!=='12x36'&&!n.dias.length){$('aviso').textContent='Marque pelo menos um dia de trabalho.';return}
+ $('aviso').textContent='';
  if(!n.nome||!n.ponto)return;
  if(editando)Object.assign(editando,n);else dados.push(n);
  salvar();limpar();desenhar()};
+campos();
 $('cancelar').onclick=limpar;
 $('zerar').onclick=()=>{dados.forEach(p=>{p.ok=false;delete p.foto;delete p.fotoEm});salvar();desenhar()};
 $('gerar').onclick=()=>{$('copia').value=JSON.stringify(dados,(k,v)=>k==='foto'||k==='fotoEm'?undefined:v);$('copia').select()};
