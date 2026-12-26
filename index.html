@@ -35,6 +35,9 @@ li.ok .hora,li.ok strong{text-decoration:line-through;color:var(--mute)}
 #aviso{color:var(--erro);font-weight:600}
 summary{font-weight:600;cursor:pointer}
 details{margin-top:1rem}
+.abas{display:flex;gap:.4rem;margin-bottom:1rem}.abas button{flex:1}
+#pass{display:none}main.pass>#pass{display:block}
+main.pass>:not(h1):not(.abas):not(#pass){display:none!important}
 [hidden]{display:none!important}
 select{display:block;width:100%;padding:.7rem;font:inherit}
 fieldset{border:0;padding:0;margin:0 0 .7rem}fieldset label{display:inline-block;margin-right:.6rem}fieldset input{display:inline;width:auto}
@@ -51,10 +54,16 @@ progress{width:100%;accent-color:#157a3d}
 <body>
 <main>
 <h1>Rota de embarque</h1>
+<div class="abas"><button type="button" id="aba-rota" class="forte" aria-pressed="true">Rota</button><button type="button" id="aba-pass" aria-pressed="false">Passageiros</button></div>
+<section id="pass"><label>Pesquisar passageiro<input id="busca-pass" type="search" placeholder="Nome ou endereço"></label><div id="lista-pass"></div></section>
 <p id="aviso" role="alert"></p>
 <section id="prox" aria-live="polite"></section>
-<form id="f">
-<label>Nome do funcionário<input id="nome" required></label>
+<button type="button" id="novo" class="forte">+ Adicionar funcionário</button>
+<label>Pesquisar funcionário<input id="busca" type="search" placeholder="Nome ou endereço"></label>
+<p id="salvo" class="mute" role="status"></p>
+<datalist id="nomes"></datalist>
+<form id="f" hidden>
+<label>Nome do funcionário<input id="nome" required list="nomes" autocomplete="off"></label>
 <label>Ponto de embarque<input id="ponto" required placeholder="Rua, número, bairro, cidade"></label>
 <label>Horário do embarque<input id="hora" type="time" required></label>
 <label>Telefone com DDD (WhatsApp)<input id="tel" type="tel" inputmode="tel" placeholder="(15) 90000-0000" pattern="\D*(\d\D*){10,13}" title="Digite o DDD e o número"></label>
@@ -62,15 +71,14 @@ progress{width:100%;accent-color:#157a3d}
 <fieldset id="dias"><legend>Dias que trabalha</legend></fieldset>
 <label id="ref" hidden>Um dia em que ele trabalha (base da 12x36)<input id="inicio" type="date"></label>
 <button class="forte" id="salvar">Adicionar funcionário</button>
-<button type="button" id="cancelar" hidden>Cancelar edição</button>
+<button type="button" id="cancelar">Cancelar</button>
 </form>
+<div id="todos"></div>
 <h2 id="titulo">Itinerário</h2>
 <ol id="lista"></ol>
 <div class="acoes" id="rotas"></div>
 <h2>Quem trabalha em cada dia</h2>
 <div id="semana"></div>
-<h2>Todos os cadastrados</h2>
-<div id="todos"></div>
 <p><button id="zerar">Desmarcar todos os embarques</button></p>
 <details>
 <summary>Cópia de segurança</summary>
@@ -115,9 +123,9 @@ function trabalha(p,d){
 const resumo=p=>p.escala==='12x36'?'12x36':Array.isArray(p.dias)?p.dias.map(i=>NOMES[i]).join(', '):'Sem escala: edite o cadastro';
 function editar(p){editando=p;$('nome').value=p.nome;$('ponto').value=p.ponto;$('hora').value=p.hora;$('tel').value=p.tel||'';
  $('escala').value=p.escala||'5x2';$('inicio').value=p.inicio||'';if(Array.isArray(p.dias))caixas().forEach(c=>c.checked=p.dias.includes(+c.value));campos();
- $('salvar').textContent='Salvar alteração';$('cancelar').hidden=false;$('f').scrollIntoView()}
+ $('salvar').textContent='Salvar alteração';$('f').hidden=false;$('f').scrollIntoView()}
 function excluir(p,b){if(b.dataset.c){dados=dados.filter(x=>x!==p);if(editando===p)limpar();salvar();desenhar()}else{b.dataset.c=1;b.textContent='Confirmar exclusão'}}
-function limpar(){editando=null;$('f').reset();campos();$('salvar').textContent='Adicionar funcionário';$('cancelar').hidden=true}
+function limpar(){editando=null;$('f').reset();campos();$('salvar').textContent='Adicionar funcionário';$('f').hidden=true}
 function desenhar(){
  dados.sort((a,b)=>a.hora.localeCompare(b.hora));
  const agora=new Date(), dia=agora.toLocaleDateString('en-CA');
@@ -126,7 +134,10 @@ function desenhar(){
  $('semana').replaceChildren(...[0,1,2,3,4,5,6].map(i=>{const d=new Date();d.setDate(d.getDate()+i);
   const q=dados.filter(p=>trabalha(p,d)),box=el('details');box.open=i===0;
   box.append(el('summary',(i===0?'Hoje, ':'')+d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit'})+' ('+q.length+')'),...q.map(p=>el('div',p.hora+'  '+p.nome)));return box}));
- $('todos').replaceChildren(...dados.map(p=>{const a=el('p');a.append(el('strong',p.nome),el('div',resumo(p),'mute'),botao('Editar',()=>editar(p)),botao('Excluir',b=>excluir(p,b)));return a}));
+ const limpo=x=>String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ const termo=limpo($('busca').value.trim()), achados=dados.filter(p=>limpo(p.nome+' '+p.ponto).includes(termo));
+ $('todos').replaceChildren(...achados.map(p=>{const a=el('p');a.append(el('strong',p.nome),el('div',resumo(p),'mute'),botao('Editar',()=>editar(p)),botao('Excluir',b=>excluir(p,b)));return a}));
+ if(termo&&!achados.length)$('todos').append(el('p','Nenhum funcionário encontrado.','mute'));
  $('lista').replaceChildren(...hoje.map((p,n)=>{
   const li=el('li','',p.ok?'ok':''), ac=el('div','','acoes');
   ac.append(link('Google Maps',maps(p.ponto),'btn'),
@@ -162,8 +173,37 @@ $('f').onsubmit=e=>{e.preventDefault();
  $('aviso').textContent='';
  if(!n.nome||!n.ponto)return;
  if(editando)Object.assign(editando,n);else dados.push(n);
- salvar();limpar();desenhar()};
+ salvar();lembrar([n]);limpar();$('busca').value='';desenhar();$('salvo').textContent=$('aviso').textContent?'':n.nome+' foi salvo neste aparelho.'};
 campos();
+const chave=x=>String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+let agenda={};
+try{agenda=JSON.parse(localStorage.getItem(K+'-agenda'))||{}}catch(e){}
+function lembrar(lista){
+ lista.forEach(p=>agenda[chave(p.nome)]={nome:p.nome,ponto:p.ponto,hora:p.hora,tel:p.tel,escala:p.escala,inicio:p.inicio,dias:p.dias});
+ try{localStorage.setItem(K+'-agenda',JSON.stringify(agenda))}catch(e){}
+ $('nomes').replaceChildren(...Object.values(agenda).map(p=>new Option(p.nome)))}
+lembrar(dados);
+$('nome').onchange=()=>{
+ if(editando)return;
+ const k=chave($('nome').value), atual=dados.find(p=>chave(p.nome)===k), g=agenda[k];
+ if(atual){editar(atual);$('salvo').textContent=atual.nome+' já está cadastrado. Para outra pessoa com o mesmo nome, toque em Cancelar e use nome e sobrenome.';return}
+ if(!g)return;
+ $('ponto').value=g.ponto;$('hora').value=g.hora;$('tel').value=g.tel||'';$('escala').value=g.escala||'5x2';$('inicio').value=g.inicio||'';
+ if(Array.isArray(g.dias))caixas().forEach(c=>c.checked=g.dias.includes(+c.value));
+ campos();$('salvo').textContent='Dados preenchidos. Confira e toque em Adicionar funcionário.'};
+function passageiros(){
+ const k=chave($('busca-pass').value);
+ const q=dados.filter(p=>chave(p.nome+' '+p.ponto).includes(k)).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+ $('lista-pass').replaceChildren(...q.map(p=>{const a=el('p');a.append(el('strong',p.nome),link('📍 '+p.ponto,maps(p.ponto),'end'));return a}));
+ if(!q.length)$('lista-pass').append(el('p','Nenhum passageiro encontrado.','mute'))}
+$('busca-pass').oninput=passageiros;
+for(const id of ['rota','pass'])$('aba-'+id).onclick=()=>{
+ document.querySelector('main').classList.toggle('pass',id==='pass');
+ for(const x of ['rota','pass']){$('aba-'+x).className=x===id?'forte':'';$('aba-'+x).setAttribute('aria-pressed',x===id)}
+ if(id==='pass')passageiros()};
+$('novo').onclick=()=>{limpar();$('f').hidden=false;$('nome').focus()};
+$('busca').oninput=desenhar;
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 $('cancelar').onclick=limpar;
 $('zerar').onclick=()=>{dados.forEach(p=>{p.ok=false;delete p.foto;delete p.fotoEm});salvar();desenhar()};
 $('gerar').onclick=()=>{$('copia').value=JSON.stringify(dados,(k,v)=>k==='foto'||k==='fotoEm'?undefined:v);$('copia').select()};
