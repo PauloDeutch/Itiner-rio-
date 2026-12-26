@@ -26,7 +26,7 @@ button,.btn{font:600 1rem Barlow,system-ui,sans-serif;padding:.65rem .9rem;borde
 ol{list-style:none;margin:0;padding:0}
 li{position:relative;border-left:6px solid var(--sinal);padding:0 0 1.4rem 1rem}
 li::before{content:"";position:absolute;left:-12px;top:.45rem;width:12px;height:12px;border-radius:50%;background:var(--card);border:3px solid var(--ink)}
-li.ok{border-color:var(--line)}
+li.ok,li.folga{border-color:var(--line)}
 li.ok .hora,li.ok strong{text-decoration:line-through;color:var(--mute)}
 .hora{font-size:2rem;line-height:1}
 .end{display:block;color:var(--link);margin:.2rem 0 .5rem;overflow-wrap:anywhere}
@@ -35,6 +35,10 @@ li.ok .hora,li.ok strong{text-decoration:line-through;color:var(--mute)}
 #aviso{color:var(--erro);font-weight:600}
 summary{font-weight:600;cursor:pointer}
 details{margin-top:1rem}
+.marca{display:flex;align-items:center;gap:.7rem;margin:0}
+.marca input{appearance:none;width:1.7rem;height:1.7rem;margin:0;padding:0;flex:none;border-radius:50%;border:3px solid var(--mute)}
+.marca input:checked{background:var(--sinal);border-color:var(--sinal);box-shadow:inset 0 0 0 4px var(--card)}
+.rota{width:100%;text-align:center;font-size:1.4rem}
 .abas{display:flex;gap:.4rem;margin-bottom:1rem}.abas button{flex:1}
 #pass{display:none}main.pass>#pass{display:block}
 main.pass>:not(h1):not(.abas):not(#pass){display:none!important}
@@ -55,7 +59,10 @@ progress{width:100%;accent-color:#157a3d}
 <main>
 <h1>Rota de embarque</h1>
 <div class="abas"><button type="button" id="aba-rota" class="forte" aria-pressed="true">Rota</button><button type="button" id="aba-pass" aria-pressed="false">Passageiros</button></div>
-<section id="pass"><label>Pesquisar passageiro<input id="busca-pass" type="search" placeholder="Nome ou endereço"></label><div id="lista-pass"></div></section>
+<section id="pass"><form id="fp" hidden>
+<label>Nome<input id="p-nome" required></label>
+<label>Endereço de embarque<input id="p-ponto" required placeholder="Rua, número, bairro, cidade"></label>
+<button class="forte">Salvar passageiro</button></form><p id="p-salvo" class="mute" role="status"></p><label>Pesquisar por nome<input id="busca-pass" type="search" placeholder="Digite o nome"></label><div id="lista-pass"></div><button type="button" id="levar" class="forte rota">Adicionar à rota</button><p id="p-rota" class="mute" role="status"></p></section>
 <p id="aviso" role="alert"></p>
 <section id="prox" aria-live="polite"></section>
 <datalist id="nomes"></datalist>
@@ -71,14 +78,15 @@ progress{width:100%;accent-color:#157a3d}
 <button type="button" id="cancelar" hidden>Cancelar edição</button>
 </form>
 <p id="salvo" class="mute" role="status"></p>
-<label>Pesquisar funcionário<input id="busca" type="search" placeholder="Nome ou endereço"></label>
-<div id="todos"></div>
 <h2 id="titulo">Itinerário</h2>
 <ol id="lista"></ol>
 <div class="acoes" id="rotas"></div>
+<label hidden>Pesquisar funcionário<input id="busca" type="search" placeholder="Nome ou endereço"></label>
+<div id="todos"></div>
 <h2>Quem trabalha em cada dia</h2>
 <div id="semana"></div>
-<p><button id="zerar">Desmarcar todos os embarques</button></p>
+<p><button type="button" id="apagar">Excluir todos</button></p>
+<p><button id="zerar">Limpar registros de ausência</button></p>
 <details>
 <summary>Cópia de segurança</summary>
 <p class="mute">Para guardar, toque em Gerar cópia e salve o texto. Para restaurar, cole o texto e toque em Restaurar (substitui a lista atual).</p>
@@ -97,22 +105,25 @@ function link(texto,url,cls){const a=el('a',texto,cls);a.href=url;a.target='_bla
 function botao(texto,fn){const b=el('button',texto);b.type='button';b.onclick=()=>fn(b);return b}
 const maps=p=>'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination='+encodeURIComponent(p);
 function zap(t){let n=String(t||'').replace(/\D/g,'').replace(/^0+/,'');if(n.length===10||n.length===11)n='55'+n;return /^55\d{10,11}$/.test(n)?'https://wa.me/'+n:''}
-function marcar(p){const b=botao(p.ok?'✓ Embarcou':'Embarcou',()=>{p.ok=!p.ok;if(p.ok){delete p.foto;delete p.fotoEm}salvar();desenhar()});if(p.ok)b.className='verde';b.setAttribute('aria-pressed',!!p.ok);return b}
+function selecao(){
+ try{const v=JSON.parse(localStorage.getItem(K+'-sel'));return v&&v.dia===new Date().toLocaleDateString('en-CA')?v.nomes:null}catch(e){return null}}
+function selecionar(nomes){
+ try{if(nomes.length)localStorage.setItem(K+'-sel',JSON.stringify({dia:new Date().toLocaleDateString('en-CA'),nomes}));else localStorage.removeItem(K+'-sel')}catch(e){$('aviso').textContent='Não foi possível salvar a marcação.'}}
 async function fotografar(p){
  if(document.querySelector('.camera'))return;
+ p.ausenteEm=new Date().toLocaleString('pt-BR');salvar();desenhar();
  const box=el('div','','camera'),v=el('video'),msg=el('p','Abrindo a câmera...'),ac=el('div','','acoes');let s,fechado=false;
  v.muted=v.autoplay=v.playsInline=true;
  const fechar=()=>{fechado=true;if(s)s.getTracks().forEach(t=>t.stop());box.remove()};
- const tirar=botao('Tirar foto',()=>{if(!v.videoWidth)return;const c=el('canvas'),k=Math.min(1,900/Math.max(v.videoWidth,v.videoHeight));c.width=v.videoWidth*k;c.height=v.videoHeight*k;c.getContext('2d').drawImage(v,0,0,c.width,c.height);p.foto=c.toDataURL('image/jpeg',.7);p.fotoEm=new Date().toLocaleString('pt-BR');p.ok=false;fechar();$('aviso').textContent='';desenhar();salvar()});
+ const tirar=botao('Tirar foto',()=>{if(!v.videoWidth)return;const c=el('canvas'),k=Math.min(1,900/Math.max(v.videoWidth,v.videoHeight));c.width=v.videoWidth*k;c.height=v.videoHeight*k;c.getContext('2d').drawImage(v,0,0,c.width,c.height);p.foto=c.toDataURL('image/jpeg',.7);p.fotoEm=new Date().toLocaleString('pt-BR');fechar();$('aviso').textContent='';desenhar();salvar()});
  tirar.className='forte';tirar.hidden=true;ac.append(tirar,botao('Fechar',fechar));box.append(msg,v,ac);document.body.append(box);
  try{s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
   if(fechado){s.getTracks().forEach(t=>t.stop());return}
   v.srcObject=s;await v.play();msg.textContent='Enquadre o ponto de embarque';tirar.hidden=false}
- catch(e){v.hidden=true;msg.textContent='A câmera foi bloqueada. Abra o sistema pelo link no Chrome e permita o uso da câmera.';ac.prepend(botao('Escolher arquivo',()=>{fechar();arquivo(p)}))}}
-function arquivo(p){const i=el('input');i.type='file';i.accept='image/*';i.setAttribute('capture','environment');
- i.onchange=()=>{const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{const c=el('canvas'),k=Math.min(1,900/Math.max(img.width,img.height));c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);p.foto=c.toDataURL('image/jpeg',.7);p.fotoEm=new Date().toLocaleString('pt-BR');p.ok=false;$('aviso').textContent='';desenhar();salvar()};img.onerror=()=>{$('aviso').textContent='Não foi possível ler a foto. Tire outra.'};img.src=r.result};if(i.files[0])r.readAsDataURL(i.files[0])};i.click()}
+ catch(e){v.hidden=true;msg.textContent='A câmera foi bloqueada. Abra o link no Chrome e permita o uso da câmera. O horário já foi registrado.'}}
+
 const NOMES=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
-NOMES.forEach((d,i)=>{const l=el('label'),c=el('input');c.type='checkbox';c.value=i;c.defaultChecked=i>0&&i<6;l.append(c,' '+d);$('dias').append(l)});
+NOMES.forEach((d,i)=>{const l=el('label'),c=el('input');c.type='checkbox';c.value=i;c.defaultChecked=true;l.append(c,' '+d);$('dias').append(l)});
 const caixas=()=>[...$('dias').querySelectorAll('input')];
 function campos(){const x=$('escala').value==='12x36';$('dias').hidden=x;$('ref').hidden=!x;$('inicio').required=x}
 $('escala').onchange=campos;
@@ -128,41 +139,45 @@ function limpar(){editando=null;$('f').reset();campos();$('salvar').textContent=
 function desenhar(){
  dados.sort((a,b)=>a.hora.localeCompare(b.hora));
  const agora=new Date(), dia=agora.toLocaleDateString('en-CA');
- dados.forEach(p=>{if(p.dia!==dia){p.ok=false;delete p.foto;delete p.fotoEm;p.dia=dia}});salvar();
- const hoje=dados.filter(p=>trabalha(p,agora));
+ dados.forEach(p=>{if(p.dia!==dia){p.ok=false;delete p.foto;delete p.fotoEm;delete p.ausenteEm;p.dia=dia}});salvar();
+ const sel=selecao();
+ const hoje=dados.filter(p=>sel?sel.includes(p.nome):trabalha(p,agora));
  $('semana').replaceChildren(...[0,1,2,3,4,5,6].map(i=>{const d=new Date();d.setDate(d.getDate()+i);
   const q=dados.filter(p=>trabalha(p,d)),box=el('details');box.open=i===0;
   box.append(el('summary',(i===0?'Hoje, ':'')+d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit'})+' ('+q.length+')'),...q.map(p=>el('div',p.hora+'  '+p.nome)));return box}));
  const limpo=x=>String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  const termo=limpo($('busca').value.trim()), achados=dados.filter(p=>limpo(p.nome+' '+p.ponto).includes(termo));
- $('todos').replaceChildren(...achados.map(p=>{const a=el('p');a.append(el('strong',p.nome),el('div',resumo(p),'mute'),botao('Editar',()=>editar(p)),botao('Excluir',b=>excluir(p,b)));return a}));
+ $('todos').replaceChildren(...(termo?achados:[]).map(p=>{const a=el('p');a.append(el('strong',p.nome),el('div',resumo(p),'mute'),botao('Editar',()=>editar(p)),botao('Excluir',b=>excluir(p,b)));return a}));
  if(termo&&!achados.length)$('todos').append(el('p','Nenhum funcionário encontrado.','mute'));
- $('lista').replaceChildren(...hoje.map((p,n)=>{
+ $('lista').replaceChildren(...dados.map(p=>{
+  const n=hoje.indexOf(p), folga=n<0;
   const li=el('li','',p.ok?'ok':''), ac=el('div','','acoes');
   ac.append(link('Google Maps',maps(p.ponto),'btn'),
-   marcar(p),
+   
    botao(p.foto?'Tirar outra foto':'Não está no ponto',()=>fotografar(p)),
    botao('Editar',()=>editar(p)),
    botao('Excluir',b=>excluir(p,b)));
   if(zap(p.tel))ac.prepend(link('WhatsApp',zap(p.tel),'btn'));
-  li.append(el('div',(n+1)+'º  '+p.hora,'hora'),el('strong',p.nome),link('📍 '+p.ponto,maps(p.ponto),'end'),ac);
-  if(p.foto){const img=el('img','','foto');img.src=p.foto;img.alt='Foto do ponto de embarque';li.append(el('p','Não estava no ponto. Foto de '+p.fotoEm,'ausente'),img);
+  li.append(el('div',folga?p.hora:(n+1)+'º  '+p.hora,'hora'),el('strong',p.nome),link('📍 '+p.ponto,maps(p.ponto),'end'),ac);
+  if(p.foto){const img=el('img','','foto');img.src=p.foto;img.alt='Foto do ponto de embarque';li.append(img);
    const f=new File([Uint8Array.from(atob(p.foto.split(',')[1]),c=>c.charCodeAt(0))],'ausente.jpg',{type:'image/jpeg'});
-   if(navigator.canShare&&navigator.canShare({files:[f]}))li.append(botao('Enviar foto',()=>navigator.share({files:[f],text:p.nome+' não estava no ponto às '+p.hora+' ('+p.fotoEm+')'}).catch(()=>{})))}
+   if(navigator.canShare&&navigator.canShare({files:[f]}))li.append(botao('Enviar foto',()=>navigator.share({files:[f],text:p.nome+' não estava no ponto às '+p.hora+' ('+(p.ausenteEm||p.fotoEm)+')'}).catch(()=>{})))}
+  if(folga){li.className='folga';[...ac.children].filter(x=>/Embarcou|no ponto|outra foto/.test(x.textContent)).forEach(x=>x.remove());li.insertBefore(el('div',selecao()?'Fora da rota hoje':'Folga hoje','mute'),ac)}
+  if(p.ausenteEm)li.append(el('p','Não estava no ponto. Registrado em '+p.ausenteEm,'ausente'),botao('Desfazer registro',()=>{delete p.ausenteEm;delete p.foto;delete p.fotoEm;salvar();desenhar()}));
   return li}));
- const falta=hoje.filter(p=>!p.ok&&!p.foto);
- $('titulo').textContent=hoje.length?'Itinerário de hoje: faltam '+falta.length+' de '+hoje.length:'Itinerário de hoje';
- if(!hoje.length)$('lista').append(el('p','Ninguém na escala de hoje.','mute'));
- const r=[];
- for(let i=0;i<falta.length;i+=4){
-  const t=falta.slice(i,i+4), fim=t.pop();
-  let u=maps(fim.ponto);
-  if(t.length)u+='&waypoints='+t.map(p=>encodeURIComponent(p.ponto)).join('%7C');
-  r.push(link(falta.length>4?'Abrir rota, paradas '+(i+1)+' a '+(i+t.length+1):'Abrir rota completa',u,'btn forte'))}
- $('rotas').replaceChildren(...r);
+ const falta=hoje.filter(p=>!p.foto&&!p.ausenteEm);
+ $('titulo').textContent=hoje.length?'Linha do tempo: '+falta.length+' paradas na rota':'Linha do tempo';
+ if(!dados.length)$('lista').append(el('p','Cadastre o primeiro funcionário para montar a linha do tempo.','mute'));
+ $('rotas').replaceChildren();
+ if(falta.length){
+  for(let i=0;i<falta.length;i+=10){
+   const q=falta.slice(i,i+10), fim=q.pop();
+   const url=maps(fim.ponto)+(q.length?'&waypoints='+q.map(p=>encodeURIComponent(p.ponto)).join('%7C'):'');
+   $('rotas').append(link(falta.length>10?'ROTA '+(i/10+1)+' (paradas '+(i+1)+' a '+(i+q.length+1)+')':'ROTA',url,'btn forte rota'))}
+ } else if(dados.length)$('rotas').append(el('p','Não há paradas pendentes para hoje.','mute'));
  const x=falta[0], cx=$('prox');cx.replaceChildren();cx.className=hoje.length?'prox':'';
  if(hoje.length){const pr=el('progress');pr.max=hoje.length;pr.value=hoje.length-falta.length;pr.setAttribute('aria-label','Paradas concluídas');cx.append(pr);
-  if(x){const ac=el('div','','acoes');ac.append(link('Navegar',maps(x.ponto),'btn forte'),marcar(x),botao('Não está no ponto',()=>fotografar(x)));
+  if(x){const ac=el('div','','acoes');ac.append(link('Navegar',maps(x.ponto),'btn forte'),botao('Não está no ponto',()=>fotografar(x)));
    cx.append(el('h2','Próxima parada: '+(hoje.indexOf(x)+1)+' de '+hoje.length),el('div',x.hora,'hora'),el('strong',x.nome),el('p',x.ponto),ac)}
   else cx.append(el('h2','Rota concluída'))}
 }
@@ -172,6 +187,7 @@ $('f').onsubmit=e=>{e.preventDefault();
  $('aviso').textContent='';
  if(!n.nome||!n.ponto)return;
  if(editando)Object.assign(editando,n);else dados.push(n);
+ if(selecao())selecionar([...new Set([...selecao(),n.nome])]);
  salvar();lembrar([n]);limpar();$('busca').value='';desenhar();$('salvo').textContent=$('aviso').textContent?'':n.nome+' foi salvo neste aparelho.'};
 campos();
 const chave=x=>String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
@@ -187,23 +203,52 @@ $('nome').onchange=()=>{
  const k=chave($('nome').value), atual=dados.find(p=>chave(p.nome)===k), g=agenda[k];
  if(atual){editar(atual);$('salvo').textContent=atual.nome+' já está cadastrado. Para outra pessoa com o mesmo nome, toque em Cancelar edição e use nome e sobrenome.';return}
  if(!g)return;
- $('ponto').value=g.ponto;$('hora').value=g.hora;$('tel').value=g.tel||'';$('escala').value=g.escala||'5x2';$('inicio').value=g.inicio||'';
+ $('ponto').value=g.ponto;$('hora').value=g.hora||'';$('tel').value=g.tel||'';$('escala').value=g.escala||'5x2';$('inicio').value=g.inicio||'';
  if(Array.isArray(g.dias))caixas().forEach(c=>c.checked=g.dias.includes(+c.value));
  campos();$('salvo').textContent='Dados preenchidos. Confira e toque em Adicionar funcionário.'};
+const gravarAgenda=()=>{try{localStorage.setItem(K+'-agenda',JSON.stringify(agenda));return true}catch(e){return false}};
+let marcados=new Set();
+function contar(){$('levar').textContent='Adicionar à rota ('+marcados.size+')'}
 function passageiros(){
- const k=chave($('busca-pass').value);
- const q=dados.filter(p=>chave(p.nome+' '+p.ponto).includes(k)).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
- $('lista-pass').replaceChildren(...q.map(p=>{const a=el('p');a.append(el('strong',p.nome),link('📍 '+p.ponto,maps(p.ponto),'end'));return a}));
+ contar();
+ const termo=chave($('busca-pass').value);
+ const q=Object.values(agenda).filter(p=>chave(p.nome).includes(termo)).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+ $('lista-pass').replaceChildren(...q.map(p=>{const a=el('p'),k=chave(p.nome);
+  const c=el('input'),l=el('label','','marca');c.type='checkbox';c.checked=marcados.has(k);
+  c.onchange=()=>{c.checked?marcados.add(k):marcados.delete(k);contar()};l.append(c,el('strong',p.nome));
+  a.append(l,link('📍 '+p.ponto,maps(p.ponto),'end'),botao('Usar na rota',()=>{limpar();$('aba-rota').onclick();$('nome').value=p.nome;$('nome').onchange();$('f').scrollIntoView()}));
+  if(!dados.some(x=>chave(x.nome)===k))a.append(botao('Excluir',x=>{if(!x.dataset.c){x.dataset.c=1;x.textContent='Confirmar exclusão';return}delete agenda[k];gravarAgenda();lembrar([]);passageiros()}));
+  return a}));
  if(!q.length)$('lista-pass').append(el('p','Nenhum passageiro encontrado.','mute'))}
+$('fp').onsubmit=e=>{e.preventDefault();
+ const nome=$('p-nome').value.trim(), ponto=$('p-ponto').value.trim(), k=chave(nome);
+ if(!nome||!ponto)return;
+ agenda[k]={...agenda[k],nome,ponto};
+ dados.filter(p=>chave(p.nome)===k).forEach(p=>p.ponto=ponto);
+ salvar();const ok=gravarAgenda();lembrar([]);desenhar();$('fp').reset();passageiros();
+ $('p-salvo').textContent=ok?nome+' foi salvo neste aparelho.':'Não foi possível salvar neste aparelho.'};
+$('apagar').onclick=()=>{const b=$('apagar');
+ if(!dados.length)return;
+ if(!b.dataset.c){b.dataset.c=1;b.textContent='Toque de novo para excluir os '+dados.length;setTimeout(()=>{delete b.dataset.c;b.textContent='Excluir todos'},5000);return}
+ delete b.dataset.c;b.textContent='Excluir todos';lembrar(dados);dados=[];selecionar([]);limpar();salvar();desenhar()};
 $('busca-pass').oninput=passageiros;
 for(const id of ['rota','pass'])$('aba-'+id).onclick=()=>{
  document.querySelector('main').classList.toggle('pass',id==='pass');
  for(const x of ['rota','pass']){$('aba-'+x).className=x===id?'forte':'';$('aba-'+x).setAttribute('aria-pressed',x===id)}
- if(id==='pass')passageiros()};
+ if(id==='pass'){marcados=new Set((selecao()||[]).map(chave));$('p-rota').textContent='';passageiros()}};
+$('levar').onclick=()=>{
+ const nomes=[],sem=[];
+ for(const k of marcados){
+  let p=dados.find(x=>chave(x.nome)===k);const g=agenda[k];
+  if(!p&&g){if(!g.hora){sem.push(g.nome);continue}p={...g};dados.push(p)}
+  if(p)nomes.push(p.nome)}
+ selecionar(nomes);salvar();desenhar();
+ if(sem.length){$('p-rota').textContent='Sem horário: '+sem.join(', ')+'. Toque em Usar na rota para informar.';return}
+ $('aba-rota').onclick();$('titulo').scrollIntoView()};
 $('busca').oninput=desenhar;
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 $('cancelar').onclick=limpar;
-$('zerar').onclick=()=>{dados.forEach(p=>{p.ok=false;delete p.foto;delete p.fotoEm});salvar();desenhar()};
+$('zerar').onclick=()=>{dados.forEach(p=>{p.ok=false;delete p.foto;delete p.fotoEm;delete p.ausenteEm});salvar();desenhar()};
 $('gerar').onclick=()=>{$('copia').value=JSON.stringify(dados,(k,v)=>k==='foto'||k==='fotoEm'?undefined:v);$('copia').select()};
 $('restaurar').onclick=()=>{try{const v=JSON.parse($('copia').value);if(!Array.isArray(v)||!v.every(valido))throw 0;dados=v;limpar();salvar();desenhar();$('aviso').textContent=''}catch(e){$('aviso').textContent='Cópia inválida. Cole o texto inteiro gerado pelo botão Gerar cópia.'}};
 desenhar();
