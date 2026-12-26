@@ -58,11 +58,8 @@ progress{width:100%;accent-color:#157a3d}
 <section id="pass"><label>Pesquisar passageiro<input id="busca-pass" type="search" placeholder="Nome ou endereço"></label><div id="lista-pass"></div></section>
 <p id="aviso" role="alert"></p>
 <section id="prox" aria-live="polite"></section>
-<button type="button" id="novo" class="forte">+ Adicionar funcionário</button>
-<label>Pesquisar funcionário<input id="busca" type="search" placeholder="Nome ou endereço"></label>
-<p id="salvo" class="mute" role="status"></p>
 <datalist id="nomes"></datalist>
-<form id="f" hidden>
+<form id="f">
 <label>Nome do funcionário<input id="nome" required list="nomes" autocomplete="off"></label>
 <label>Ponto de embarque<input id="ponto" required placeholder="Rua, número, bairro, cidade"></label>
 <label>Horário do embarque<input id="hora" type="time" required></label>
@@ -71,8 +68,10 @@ progress{width:100%;accent-color:#157a3d}
 <fieldset id="dias"><legend>Dias que trabalha</legend></fieldset>
 <label id="ref" hidden>Um dia em que ele trabalha (base da 12x36)<input id="inicio" type="date"></label>
 <button class="forte" id="salvar">Adicionar funcionário</button>
-<button type="button" id="cancelar">Cancelar</button>
+<button type="button" id="cancelar" hidden>Cancelar edição</button>
 </form>
+<p id="salvo" class="mute" role="status"></p>
+<label>Pesquisar funcionário<input id="busca" type="search" placeholder="Nome ou endereço"></label>
 <div id="todos"></div>
 <h2 id="titulo">Itinerário</h2>
 <ol id="lista"></ol>
@@ -123,9 +122,9 @@ function trabalha(p,d){
 const resumo=p=>p.escala==='12x36'?'12x36':Array.isArray(p.dias)?p.dias.map(i=>NOMES[i]).join(', '):'Sem escala: edite o cadastro';
 function editar(p){editando=p;$('nome').value=p.nome;$('ponto').value=p.ponto;$('hora').value=p.hora;$('tel').value=p.tel||'';
  $('escala').value=p.escala||'5x2';$('inicio').value=p.inicio||'';if(Array.isArray(p.dias))caixas().forEach(c=>c.checked=p.dias.includes(+c.value));campos();
- $('salvar').textContent='Salvar alteração';$('f').hidden=false;$('f').scrollIntoView()}
+ $('salvar').textContent='Salvar alteração';$('cancelar').hidden=false;$('f').scrollIntoView()}
 function excluir(p,b){if(b.dataset.c){dados=dados.filter(x=>x!==p);if(editando===p)limpar();salvar();desenhar()}else{b.dataset.c=1;b.textContent='Confirmar exclusão'}}
-function limpar(){editando=null;$('f').reset();campos();$('salvar').textContent='Adicionar funcionário';$('f').hidden=true}
+function limpar(){editando=null;$('f').reset();campos();$('salvar').textContent='Adicionar funcionário';$('cancelar').hidden=true}
 function desenhar(){
  dados.sort((a,b)=>a.hora.localeCompare(b.hora));
  const agora=new Date(), dia=agora.toLocaleDateString('en-CA');
@@ -186,7 +185,7 @@ lembrar(dados);
 $('nome').onchange=()=>{
  if(editando)return;
  const k=chave($('nome').value), atual=dados.find(p=>chave(p.nome)===k), g=agenda[k];
- if(atual){editar(atual);$('salvo').textContent=atual.nome+' já está cadastrado. Para outra pessoa com o mesmo nome, toque em Cancelar e use nome e sobrenome.';return}
+ if(atual){editar(atual);$('salvo').textContent=atual.nome+' já está cadastrado. Para outra pessoa com o mesmo nome, toque em Cancelar edição e use nome e sobrenome.';return}
  if(!g)return;
  $('ponto').value=g.ponto;$('hora').value=g.hora;$('tel').value=g.tel||'';$('escala').value=g.escala||'5x2';$('inicio').value=g.inicio||'';
  if(Array.isArray(g.dias))caixas().forEach(c=>c.checked=g.dias.includes(+c.value));
@@ -201,7 +200,6 @@ for(const id of ['rota','pass'])$('aba-'+id).onclick=()=>{
  document.querySelector('main').classList.toggle('pass',id==='pass');
  for(const x of ['rota','pass']){$('aba-'+x).className=x===id?'forte':'';$('aba-'+x).setAttribute('aria-pressed',x===id)}
  if(id==='pass')passageiros()};
-$('novo').onclick=()=>{limpar();$('f').hidden=false;$('nome').focus()};
 $('busca').oninput=desenhar;
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 $('cancelar').onclick=limpar;
