@@ -6,6 +6,8 @@
 <title>Rota de embarque</title>
 <meta name="claude:search" content="Itinerário para motorista de transporte de funcionários. Cadastre nome, ponto e horário de embarque, veja a lista em ordem de horário e abra cada endereço no Google Maps.">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
 :root{color-scheme:light;--bg:#eef1f4;--card:#fff;--ink:#18222d;--mute:#56636f;--line:#c9d1d9;--sinal:#ffc400;--sobre:#18222d;--link:#0b5cad;--erro:#b3261e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#121920;--card:#1c2630;--ink:#eef2f6;--mute:#a3b0bc;--line:#384755;--link:#8cc4ff;--erro:#ff9a92}}
@@ -35,6 +37,19 @@ li.ok .hora,li.ok strong{text-decoration:line-through;color:var(--mute)}
 #aviso{color:var(--erro);font-weight:600}
 summary{font-weight:600;cursor:pointer}
 details{margin-top:1rem}
+#mapa{flex:1;min-height:0;isolation:isolate}
+#m-info{margin:0;padding:.3rem .6rem;font-weight:600}
+#ini{margin:.4rem;font-size:1.4rem}
+.pino div{width:30px;height:30px;line-height:26px;text-align:center;border-radius:50%;background:#ffc400;color:#18222d;border:2px solid #18222d;font:700 15px/26px sans-serif}
+#gps:not([hidden]){margin:0;background:#157a3d;border-color:#157a3d;color:#fff}
+button.end{border:0;padding:0;text-align:left;text-decoration:underline}
+#vista{display:none}main.ver-mapa>#vista{display:block}
+main.ver-mapa>:not(h1):not(.abas):not(#vista){display:none!important}
+main.ver-mapa{max-width:none;margin:0;padding:0;height:100dvh;display:flex;flex-direction:column}
+main.ver-mapa>h1{display:none!important}
+main.ver-mapa>.abas{margin:0;padding:.4rem}
+main.ver-mapa>#vista{display:flex;flex-direction:column;flex:1;min-height:0}
+#m-app:not([hidden]){margin:0;text-align:center}
 .marca{display:flex;align-items:center;gap:.7rem;margin:0}
 .marca input{appearance:none;width:1.7rem;height:1.7rem;margin:0;padding:0;flex:none;border-radius:50%;border:3px solid var(--mute)}
 .marca input:checked{background:var(--sinal);border-color:var(--sinal);box-shadow:inset 0 0 0 4px var(--card)}
@@ -58,7 +73,8 @@ progress{width:100%;accent-color:#157a3d}
 <body>
 <main>
 <h1>Rota de embarque</h1>
-<div class="abas"><button type="button" id="aba-rota" class="forte" aria-pressed="true">Rota</button><button type="button" id="aba-pass" aria-pressed="false">Passageiros</button></div>
+<div class="abas"><button type="button" id="aba-rota" class="forte" aria-pressed="true">Rota</button><button type="button" id="aba-pass" aria-pressed="false">Passageiros</button><button type="button" id="aba-mapa" aria-pressed="false">Mapa</button></div>
+<section id="vista"><p id="m-info" class="mute vazio">Toque em ROTA ou em um endereço para ver o mapa.</p><div id="mapa"></div><button type="button" id="ini" class="forte" hidden>Iniciar</button></section>
 <section id="pass"><form id="fp" hidden>
 <label>Nome<input id="p-nome" required></label>
 <label>Endereço de embarque<input id="p-ponto" required placeholder="Rua, número, bairro, cidade"></label>
@@ -101,7 +117,7 @@ const valido=p=>p&&typeof p.nome==='string'&&typeof p.ponto==='string'&&/^\d\d:\
 try{dados=(JSON.parse(localStorage.getItem(K))||[]).filter(valido)}catch(e){}
 function salvar(){try{localStorage.setItem(K,JSON.stringify(dados))}catch(e){$('aviso').textContent='Não foi possível salvar neste aparelho. Gere uma cópia de segurança.'}}
 function el(tag,texto,cls){const e=document.createElement(tag);if(texto)e.textContent=texto;if(cls)e.className=cls;return e}
-function link(texto,url,cls){const a=el('a',texto,cls);a.href=url;a.target='_blank';a.rel='noopener';return a}
+function link(texto,url,cls){if(url.startsWith('https://www.google.com/maps/dir/')){const b=el('button',texto,cls);b.type='button';b.onclick=()=>verMapa(url);return b}const a=el('a',texto,cls);a.href=url;a.target='_blank';a.rel='noopener';return a}
 function botao(texto,fn){const b=el('button',texto);b.type='button';b.onclick=()=>fn(b);return b}
 const maps=p=>'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination='+encodeURIComponent(p);
 function zap(t){let n=String(t||'').replace(/\D/g,'').replace(/^0+/,'');if(n.length===10||n.length===11)n='55'+n;return /^55\d{10,11}$/.test(n)?'https://wa.me/'+n:''}
@@ -232,10 +248,73 @@ $('apagar').onclick=()=>{const b=$('apagar');
  if(!b.dataset.c){b.dataset.c=1;b.textContent='Toque de novo para excluir os '+dados.length;setTimeout(()=>{delete b.dataset.c;b.textContent='Excluir todos'},5000);return}
  delete b.dataset.c;b.textContent='Excluir todos';lembrar(dados);dados=[];selecionar([]);limpar();salvar();desenhar()};
 $('busca-pass').oninput=passageiros;
-for(const id of ['rota','pass'])$('aba-'+id).onclick=()=>{
- document.querySelector('main').classList.toggle('pass',id==='pass');
- for(const x of ['rota','pass']){$('aba-'+x).className=x===id?'forte':'';$('aba-'+x).setAttribute('aria-pressed',x===id)}
- if(id==='pass'){marcados=new Set((selecao()||[]).map(chave));$('p-rota').textContent='';passageiros()}};
+function aba(id){
+ const m=document.querySelector('main');m.classList.toggle('pass',id==='pass');m.classList.toggle('ver-mapa',id==='mapa');
+ for(const x of ['rota','pass','mapa']){$('aba-'+x).className=x===id?'forte':'';$('aba-'+x).setAttribute('aria-pressed',x===id)}
+ if(id==='pass'){marcados=new Set((selecao()||[]).map(chave));$('p-rota').textContent='';passageiros()}}
+for(const x of ['rota','pass','mapa'])$('aba-'+x).onclick=()=>aba(x);
+let mapa,camada,traco,eu,vigia=null,tela=null,alvos=[],pedido=0,geo={};
+try{geo=JSON.parse(localStorage.getItem(K+'-geo'))||{}}catch(e){}
+const info=x=>{$('m-info').textContent=x};
+async function localizar(end){
+ if(geo[end])return geo[end];
+ await new Promise(r=>setTimeout(r,1100));
+ const j=await(await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q='+encodeURIComponent(end))).json();
+ if(!j[0])return null;
+ geo[end]=[+j[0].lat,+j[0].lon];try{localStorage.setItem(K+'-geo',JSON.stringify(geo))}catch(e){}
+ return geo[end]}
+async function tracar(pts){
+ if(traco){traco.remove();traco=null}
+ if(pts.length<2)return;
+ const v=pedido;
+ try{const j=await(await fetch('https://router.project-osrm.org/route/v1/driving/'+pts.map(c=>c[1]+','+c[0]).join(';')+'?overview=full&geometries=geojson')).json();
+  if(v!==pedido)return;
+  traco=L.polyline(j.routes[0].geometry.coordinates.map(c=>[c[1],c[0]]),{color:'#0b5cad',weight:6}).addTo(mapa)}
+ catch(e){if(v!==pedido)return;traco=L.polyline(pts,{color:'#0b5cad',weight:4,dashArray:'6 8'}).addTo(mapa);info('Não consegui traçar pelas ruas. A linha mostra só a ordem das paradas.')}}
+function parar(){
+ if(vigia!==null)navigator.geolocation.clearWatch(vigia);
+ vigia=null;if(tela){tela.release().catch(()=>{});tela=null}
+ if(eu){eu.remove();eu=null}$('ini').textContent='Iniciar'}
+function avisarProxima(d){const a=alvos[0];
+ info(a?'Próxima: '+a.n+'º '+a.nome+(d===undefined?'':' a '+(d<1000?Math.round(d)+' m':(d/1000).toFixed(1).replace('.',',')+' km')):'Rota concluída.')}
+$('ini').onclick=()=>{
+ if(vigia!==null){parar();avisarProxima();return}
+ if(!navigator.geolocation){info('Este aparelho não informa a localização.');return}
+ $('ini').textContent='Parar';info('Buscando sua localização...');let primeiro=true;
+ if(navigator.wakeLock)navigator.wakeLock.request('screen').then(x=>{if(vigia===null)x.release();else tela=x}).catch(()=>{});
+ vigia=navigator.geolocation.watchPosition(p=>{
+  const aqui=[p.coords.latitude,p.coords.longitude];
+  if(!eu)eu=L.circleMarker(aqui,{radius:10,color:'#fff',weight:3,fillColor:'#1a73e8',fillOpacity:1}).addTo(mapa);else eu.setLatLng(aqui);
+  mapa.setView(aqui,primeiro?17:mapa.getZoom());
+  let mudou=primeiro;primeiro=false;
+  if(alvos[0]&&mapa.distance(aqui,alvos[0].c)<60){alvos.shift();mudou=true}
+  if(mudou)tracar([aqui,...alvos.map(a=>a.c)]);
+  avisarProxima(alvos[0]&&mapa.distance(aqui,alvos[0].c))},
+ ()=>{parar();info('Permita o acesso à localização e ligue o GPS.')},{enableHighAccuracy:true})};
+async function verMapa(url){
+ const u=new URL(url), w=u.searchParams.get('waypoints'), ends=(w?w.split('|'):[]).concat(u.searchParams.get('destination'));
+ const v=++pedido;parar();aba('mapa');scrollTo(0,0);$('ini').hidden=true;alvos=[];
+ if(!window.L){info('O mapa não carregou. Abra o sistema no Chrome, com internet.');return}
+ if(!mapa){mapa=L.map('mapa').setView([-23.50,-47.46],13);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap, rota OSRM'}).addTo(mapa);
+  camada=L.layerGroup().addTo(mapa)}
+ mapa.invalidateSize();camada.clearLayers();if(traco){traco.remove();traco=null}
+ const faltou=[];
+ for(let i=0;i<ends.length;i++){
+  info('Localizando parada '+(i+1)+' de '+ends.length+'...');
+  let c=null;try{c=await localizar(ends[i])}catch(e){}
+  if(v!==pedido)return;
+  if(!c){faltou.push(i+1+'º '+ends[i]);continue}
+  const dono=dados.find(p=>p.ponto===ends[i]), nome=dono?dono.nome:ends[i];
+  alvos.push({n:i+1,nome,c});
+  L.marker(c,{icon:L.divIcon({className:'pino',html:'<div>'+(i+1)+'</div>',iconSize:[30,30]})}).addTo(camada).bindPopup(el('div',nome+', '+ends[i]))}
+ if(!alvos.length){info('Não encontrei os endereços. Confira rua, número, bairro e cidade.');return}
+ mapa.fitBounds(alvos.map(a=>a.c),{padding:[40,40],maxZoom:16});
+ $('ini').hidden=false;avisarProxima();
+ await tracar(alvos.map(a=>a.c));
+ if(faltou.length&&v===pedido)info('Fora do mapa: '+faltou.join('; '))}
+const voltar=aba;
+aba=id=>{if(id!=='mapa')parar();voltar(id);if(id==='mapa'&&mapa)mapa.invalidateSize()};
 $('levar').onclick=()=>{
  const nomes=[],sem=[];
  for(const k of marcados){
